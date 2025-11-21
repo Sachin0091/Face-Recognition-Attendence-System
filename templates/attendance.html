@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-8">
+    <div class="card p-4 text-center">
+      <h4>Attendance Scanner</h4>
+      <video id="video" autoplay playsinline class="w-100 rounded" style="height:360px;object-fit:cover;background:#000"></video>
+      <div class="mt-3 d-grid gap-2">
+        <button id="scanBtn" class="btn btn-primary btn-lg">Capture & Scan</button>
+      </div>
+      <div id="result" class="mt-3"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(async () => {
+  const video = document.getElementById('video');
+  const scanBtn = document.getElementById('scanBtn');
+  const result = document.getElementById('result');
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+    video.srcObject = stream;
+  } catch (e) {
+    alert('Allow camera access and reload.');
+    return;
+  }
+
+  scanBtn.onclick = async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const data = canvas.toDataURL('image/jpeg', 0.9);
+
+    result.innerHTML = '<div class="text-muted">Scanning…</div>';
+
+    try {
+      const res = await fetch('/api/attendance', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ image: data })
+      });
+      const j = await res.json();
+      if(j.status === 'ok') {
+        result.innerHTML = `<div class="text-success"><strong>${j.name}</strong> — Present at ${new Date(j.attendance_time).toLocaleString()}</div>`;
+      } else if(j.status === 'no_face') {
+        result.innerHTML = `<div class="text-warning">No face detected. Try again.</div>`;
+      } else {
+        result.innerHTML = `<div class="text-danger">No match found.</div>`;
+      }
+    } catch (e) {
+      console.error(e);
+      result.innerHTML = `<div class="text-danger">Scan failed.</div>`;
+    }
+  };
+})();
+</script>
+{% endblock %}

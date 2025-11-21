@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row align-items-center">
+  <div class="col-md-7">
+    <div class="p-5 bg-card rounded-4 shadow-sm">
+      <h1 class="display-6">Smart Face Attendance</h1>
+      <p class="lead text-muted">Fast, secure attendance — built for XYZ College.</p>
+      <div class="mt-4">
+        <a href="/register" class="btn btn-primary btn-lg me-2">Register Student</a>
+        <a href="/attendance" class="btn btn-outline-primary btn-lg">Take Attendance</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-5 text-center">
+    <img src="/static/img/hero.svg" alt="hero" style="max-width:320px" />
+  </div>
+</div>
+{% endblock %}

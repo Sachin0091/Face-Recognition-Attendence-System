@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row">
+  <div class="col-lg-6">
+    <div class="card p-4 mb-3">
+      <h4 class="mb-3">Capture Photo</h4>
+      <video id="video" autoplay playsinline class="w-100 rounded" style="height:320px;object-fit:cover;background:#000"></video>
+      <canvas id="canvas" style="display:none;"></canvas>
+      <div class="mt-3 d-flex gap-2">
+        <button id="captureBtn" class="btn btn-primary">Capture Photo</button>
+        <button id="retakeBtn" class="btn btn-outline-secondary d-none">Retake</button>
+      </div>
+      <div id="previewWrap" class="mt-3" style="display:none;">
+        <label class="small text-muted">Captured:</label>
+        <img id="preview" class="img-fluid rounded shadow-sm" />
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card p-4 mb-3">
+      <h4 class="mb-3">Student Details</h4>
+      <form id="regForm" autocomplete="off">
+        <input type="hidden" id="imageData" name="image">
+        <div class="mb-3">
+          <label class="form-label">Full name</label>
+          <input id="name" maxlength="40" pattern="^[A-Za-z\s'\-]+$" required class="form-control" placeholder="e.g. Sachin Gautam">
+          <div class="form-text">Letters, spaces, apostrophes and hyphens allowed. Max 40 chars.</div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Student ID</label>
+          <input id="student_id" maxlength="40" required class="form-control" placeholder="e.g. 21202">
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Class / Program</label>
+          <input id="class" maxlength="40" required class="form-control" placeholder="e.g. BScIT 2023">
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Phone</label>
+          <input id="phone" maxlength="40" pattern="^[0-9]+$" required class="form-control" placeholder="digits only">
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Address</label>
+          <input id="address" maxlength="40" class="form-control" placeholder="Address (max 40 chars)">
+        </div>
+
+        <button id="registerBtn" class="btn btn-success w-100" type="button">Register Student</button>
+        <div id="status" class="mt-3"></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+(async () => {
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const preview = document.getElementById('preview');
+  const previewWrap = document.getElementById('previewWrap');
+  const captureBtn = document.getElementById('captureBtn');
+  const retakeBtn = document.getElementById('retakeBtn');
+  const registerBtn = document.getElementById('registerBtn');
+  const status = document.getElementById('status');
+
+  let lastDataURL = null;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+    video.srcObject = stream;
+  } catch (e) {
+    alert('Camera access required. Allow camera and reload.');
+    return;
+  }
+
+  captureBtn.onclick = () => {
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    lastDataURL = canvas.toDataURL('image/jpeg', 0.9);
+    preview.src = lastDataURL;
+    previewWrap.style.display = 'block';
+    retakeBtn.classList.remove('d-none');
+    captureBtn.classList.add('d-none');
+  };
+
+  retakeBtn.onclick = () => {
+    lastDataURL = null;
+    preview.src = '';
+    previewWrap.style.display = 'none';
+    retakeBtn.classList.add('d-none');
+    captureBtn.classList.remove('d-none');
+  };
+
+  function validateField(el) {
+    if(!el) return true;
+    if(el.required && !el.value.trim()) return false;
+    const p = el.getAttribute('pattern');
+    if(p && el.value.trim()) {
+      const re = new RegExp(p);
+      return re.test(el.value.trim());
+    }
+    return true;
+  }
+
+  registerBtn.onclick = async () => {
+    status.innerText = '';
+    const name = document.getElementById('name');
+    const student_id = document.getElementById('student_id');
+    const clazz = document.getElementById('class');
+    const phone = document.getElementById('phone');
+    const address = document.getElementById('address');
+
+    for(const el of [name, student_id, clazz, phone]) {
+      if(!validateField(el)) { status.innerHTML = '<div class="text-danger">Please fix the form fields.</div>'; return; }
+    }
+    if(!lastDataURL) { status.innerHTML = '<div class="text-danger">Capture a photo first.</div>'; return; }
+
+    status.innerHTML = '<div class="text-muted">Registering…</div>';
+    try {
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          name: name.value.trim(),
+          student_id: student_id.value.trim(),
+          class: clazz.value.trim(),
+          phone: phone.value.trim(),
+          address: address.value.trim(),
+          image: lastDataURL
+        })
+      });
+      const j = await res.json();
+      if(j.status === 'ok') {
+        status.innerHTML = '<div class="text-success">Registered ✓</div>';
+        // clear
+        name.value=''; student_id.value=''; clazz.value=''; phone.value=''; address.value='';
+        lastDataURL=null; preview.src=''; previewWrap.style.display='none';
+        retakeBtn.classList.add('d-none'); captureBtn.classList.remove('d-none');
+      } else {
+        status.innerHTML = '<div class="text-danger">' + (j.msg || j.error || 'Registration failed') + '</div>';
+      }
+    } catch (e) {
+      console.error(e);
+      status.innerHTML = '<div class="text-danger">Request failed</div>';
+    }
+  };
+
+})();
+</script>
+{% endblock %}
