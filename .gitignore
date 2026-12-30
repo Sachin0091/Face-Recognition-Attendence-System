@@ -1,2 +1,10 @@
 venv/
+.venv/
 __pycache__/
+.DS_Store
+
+# Student data created at runtime
+students.json
+encodings.json
+attendance.json
+static/faces/

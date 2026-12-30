@@ -5,7 +5,7 @@ Backend: Flask + face_recognition
 Stores: students.json, encodings.json, attendance.json
 """
 
-import os, json, base64
+import os, re, json, base64
 from datetime import datetime
 from flask import Flask, request, jsonify, render_template, send_from_directory
 import face_recognition
@@ -86,6 +86,10 @@ def api_register():
 
     if len(name) > 40 or len(student_id) > 40 or len(clazz) > 40 or len(phone) > 40 or len(address) > 40:
         return jsonify({"status":"error","msg":"Fields must be <= 40 characters"}), 400
+
+    # student_id becomes a file name, so restrict it to safe characters
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", student_id):
+        return jsonify({"status":"error","msg":"Student ID may only contain letters, digits, - and _"}), 400
 
     # name letters/spaces/'- only
     for ch in name:
@@ -215,4 +219,4 @@ def faces(filename):
     return send_from_directory(FACES_DIR, filename)
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run()
