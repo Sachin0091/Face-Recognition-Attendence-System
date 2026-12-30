@@ -5,7 +5,7 @@ Backend: Flask + face_recognition
 Stores: students.json, encodings.json, attendance.json
 """
 
-import os, re, json, base64
+import os, re, json, base64, hmac, secrets
 from datetime import datetime
 from flask import Flask, request, jsonify, render_template, send_from_directory
 import face_recognition
@@ -14,9 +14,38 @@ from PIL import Image
 from io import BytesIO
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+# Only answer requests addressed to this machine. This stops a website from
+# reaching the app through DNS rebinding.
+app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
+
+# Everything except the home page and the attendance scanner needs this login.
+ADMIN_USER = "admin"
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+if not ADMIN_PASSWORD:
+    ADMIN_PASSWORD = secrets.token_urlsafe(12)
+    print(f"ADMIN_PASSWORD is not set. For this run, sign in as '{ADMIN_USER}' with: {ADMIN_PASSWORD}", flush=True)
+
+PUBLIC_ENDPOINTS = {"index", "attendance_page", "api_attendance", "static"}
+
+@app.before_request
+def require_login():
+    if request.endpoint is None or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    auth = request.authorization
+    if auth and auth.type == "basic":
+        user_ok = hmac.compare_digest((auth.username or "").encode(), ADMIN_USER.encode())
+        password_ok = hmac.compare_digest((auth.password or "").encode(), ADMIN_PASSWORD.encode())
+        if user_ok and password_ok:
+            return None
+    return "Sign in required", 401, {"WWW-Authenticate": 'Basic realm="Attendance admin"'}
 
 # Directories & files
-FACES_DIR = os.path.join("static", "faces")
+# Student photos live outside "static", because static files need no login.
+FACES_DIR = os.path.abspath("faces")
+OLD_FACES_DIR = os.path.join("static", "faces")
+if os.path.isdir(OLD_FACES_DIR) and not os.path.exists(FACES_DIR):
+    os.rename(OLD_FACES_DIR, FACES_DIR)
 os.makedirs(FACES_DIR, exist_ok=True)
 
 STUDENTS_FILE = "students.json"
@@ -91,6 +120,10 @@ def api_register():
     if not re.fullmatch(r"[A-Za-z0-9_-]+", student_id):
         return jsonify({"status":"error","msg":"Student ID may only contain letters, digits, - and _"}), 400
 
+    # Registering again would replace another student's face and details.
+    if student_id in students:
+        return jsonify({"status":"error","msg":"Student ID is already registered"}), 409
+
     # name letters/spaces/'- only
     for ch in name:
         if not (ch.isalpha() or ch.isspace() or ch in ("'", "-")):
@@ -129,7 +162,7 @@ def api_register():
         "class": clazz,
         "phone": phone,
         "address": address,
-        "img": img_path,
+        "img": f"faces/{student_id}.jpg",
         "registered_at": datetime.utcnow().isoformat()
     }
 
@@ -213,7 +246,7 @@ def api_search():
 def api_students():
     return jsonify(list(students.values()))
 
-# serve face images (static folder already configured, but provide safe route if needed)
+# serve face images to the signed-in admin
 @app.route("/faces/<path:filename>")
 def faces(filename):
     return send_from_directory(FACES_DIR, filename)

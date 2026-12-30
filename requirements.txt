@@ -1,4 +1,4 @@
-flask
-face_recognition
-numpy
-Pillow
+flask>=3.1.3
+face_recognition>=1.3.0
+numpy>=2.0
+Pillow>=13.0.0
