@@ -94,82 +94,78 @@ def attendance_page():
 def admin_page():
     return render_template("admin.html")
 
+def error(message, status=400):
+    return jsonify({"status": "error", "msg": message}), status
+
+def check_student(student, image_data):
+    """Return an error message, or None if the details are valid."""
+    if not student["name"] or not student["id"] or not image_data:
+        return "name, student_id and image required"
+    if any(len(value) > 40 for value in student.values()):
+        return "Fields must be <= 40 characters"
+    # The ID becomes a file name, so restrict it to safe characters
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", student["id"]):
+        return "Student ID may only contain letters, digits, - and _"
+    return None
+
+def check_name_and_phone(student):
+    if not all(ch.isalpha() or ch.isspace() or ch in "'-" for ch in student["name"]):
+        return "Name contains invalid characters"
+    if student["phone"] and not student["phone"].isdigit():
+        return "Phone must contain digits only"
+    return None
+
 # API: register (expects JSON)
 @app.route("/api/register", methods=["POST"])
 def api_register():
     payload = request.get_json()
     if not payload:
-        return jsonify({"status":"error","msg":"No JSON payload"}), 400
+        return error("No JSON payload")
 
-    # fields
-    name = (payload.get("name") or "").strip()
-    student_id = (payload.get("student_id") or "").strip()
-    clazz = (payload.get("class") or "").strip()
-    phone = (payload.get("phone") or "").strip()
-    address = (payload.get("address") or "").strip()
+    def field(key):
+        return (payload.get(key) or "").strip()
+
+    student = {
+        "id": field("student_id"),
+        "name": field("name"),
+        "class": field("class"),
+        "phone": field("phone"),
+        "address": field("address"),
+    }
+    student_id = student["id"]
     image_data = payload.get("image")
 
-    # basic validation (mirror client)
-    if not name or not student_id or not image_data:
-        return jsonify({"status":"error","msg":"name, student_id and image required"}), 400
-
-    if len(name) > 40 or len(student_id) > 40 or len(clazz) > 40 or len(phone) > 40 or len(address) > 40:
-        return jsonify({"status":"error","msg":"Fields must be <= 40 characters"}), 400
-
-    # student_id becomes a file name, so restrict it to safe characters
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", student_id):
-        return jsonify({"status":"error","msg":"Student ID may only contain letters, digits, - and _"}), 400
-
+    problem = check_student(student, image_data)
+    if problem:
+        return error(problem)
     # Registering again would replace another student's face and details.
     if student_id in students:
-        return jsonify({"status":"error","msg":"Student ID is already registered"}), 409
+        return error("Student ID is already registered", 409)
+    problem = check_name_and_phone(student)
+    if problem:
+        return error(problem)
 
-    # name letters/spaces/'- only
-    for ch in name:
-        if not (ch.isalpha() or ch.isspace() or ch in ("'", "-")):
-            return jsonify({"status":"error","msg":"Name contains invalid characters"}), 400
-    # phone digits only
-    if phone and not phone.isdigit():
-        return jsonify({"status":"error","msg":"Phone must contain digits only"}), 400
-
-    # decode image and save
     try:
-        pil = decode_data_url_to_pil(image_data)
-    except Exception as e:
-        return jsonify({"status":"error","msg":"Invalid image data"}), 400
-
-    img_path = os.path.join(FACES_DIR, f"{student_id}.jpg")
-    pil.save(img_path, format="JPEG", quality=85)
-
-    # compute encoding
+        photo = decode_data_url_to_pil(image_data)
+    except Exception:
+        return error("Invalid image data")
     try:
-        img_arr = np.array(pil)
-        encs = face_recognition.face_encodings(img_arr)
-        if len(encs) == 0:
-            os.remove(img_path)
-            return jsonify({"status":"error","msg":"No face detected in image"}), 400
-        enc = encs[0].tolist()
-    except Exception as e:
-        if os.path.exists(img_path):
-            os.remove(img_path)
-        return jsonify({"status":"error","msg":"Face processing failed"}), 500
+        faces_found = face_recognition.face_encodings(np.array(photo))
+    except Exception:
+        return error("Face processing failed", 500)
+    if len(faces_found) == 0:
+        return error("No face detected in image")
 
-    # store
-    encodings[student_id] = enc
-    students[student_id] = {
-        "id": student_id,
-        "name": name,
-        "class": clazz,
-        "phone": phone,
-        "address": address,
-        "img": f"faces/{student_id}.jpg",
-        "registered_at": datetime.utcnow().isoformat()
-    }
-
+    # Save the photo only once a face has been found in it
+    photo.save(os.path.join(FACES_DIR, f"{student_id}.jpg"), format="JPEG", quality=85)
+    student["img"] = f"faces/{student_id}.jpg"
+    student["registered_at"] = datetime.utcnow().isoformat()
+    encodings[student_id] = faces_found[0].tolist()
+    students[student_id] = student
     save_json(ENCODINGS_FILE, encodings)
     save_json(STUDENTS_FILE, students)
 
-    return jsonify({"status":"ok","registered_at":students[student_id]["registered_at"]})
+    return jsonify({"status": "ok", "registered_at": student["registered_at"]})
 
 # API: attendance (expects JSON image)
 @app.route("/api/attendance", methods=["POST"])
